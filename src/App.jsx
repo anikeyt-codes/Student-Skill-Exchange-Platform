@@ -9,9 +9,13 @@ import SentRequests from "./Components/SentRequests.jsx";
 import MyProfile from "./Components/MyProfile.jsx";
 import ExploreSkills from "./Components/ExploreSkills.jsx";
 import MyRequests from "./Components/MyRequests.jsx";
-
+import Register from "./Components/Register.jsx";
 
 const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <Login />,
+  },
   {
     path: "/Login",
     element: <Login />,
@@ -47,14 +51,15 @@ const router = createBrowserRouter([
   {
     path: "/MyRequests",
     element: <MyRequests />,
-  }
-  
+  },
+  {
+    path: "/Register",
+    element: <Register />,
+  },
 ]);
 
 function App() {
   return <RouterProvider router={router} />;
 }
-
-
 
 export default App;

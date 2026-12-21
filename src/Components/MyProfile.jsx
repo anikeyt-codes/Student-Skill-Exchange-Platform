@@ -1,20 +1,85 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 function MyProfile() {
   const navigate = useNavigate();
 
   const [isEditing, setIsEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
   const [profile, setProfile] = useState({
-    name: "Aniket Kumar",
-    email: "aniket@gmail.com",
-    college: "Vivekananda Global University",
-    course: "BCA",
-    year: "3rd Year",
-    teachSkills: "HTML, CSS, JavaScript",
-    learnSkills: "React JS, Python, UI/UX Design",
+    name: "",
+    email: "",
+    college: "",
+    course: "",
+    year: "",
+    teachSkills: "",
+    learnSkills: "",
   });
+
+  const [savedProfile, setSavedProfile] = useState(null);
+
+  // Load logged-in student's profile
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      navigate("/Login", { replace: true });
+      return;
+    }
+
+    const loadProfile = async () => {
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/profile",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to load profile");
+        }
+
+        const user = data.user;
+
+        const userProfile = {
+          name: user.name || "",
+          email: user.email || "",
+          college: user.college || "",
+          course: user.course || "",
+          year: user.year || "",
+          teachSkills: (user.teachSkills || []).join(", "),
+          learnSkills: (user.learnSkills || []).join(", "),
+        };
+
+        setProfile(userProfile);
+        setSavedProfile(userProfile);
+        localStorage.setItem("user", JSON.stringify(user));
+      } catch (error) {
+        setMessage(error.message);
+
+        if (
+          error.message.toLowerCase().includes("token") ||
+          error.message.toLowerCase().includes("unauthorized")
+        ) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+          navigate("/Login", { replace: true });
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadProfile();
+  }, [navigate]);
 
   const handleChange = (e) => {
     setProfile({
@@ -23,10 +88,89 @@ function MyProfile() {
     });
   };
 
-  const handleSave = () => {
-    setIsEditing(false);
-    alert("Profile updated successfully!");
+  // Save changes to MongoDB
+  const handleSave = async () => {
+    const token = localStorage.getItem("token");
+
+    setSaving(true);
+    setMessage("");
+
+    try {
+      const response = await fetch(
+       `http://localhost:5000/api/profile`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: profile.name,
+            college: profile.college,
+            course: profile.course,
+            year: profile.year,
+            teachSkills: profile.teachSkills
+              .split(",")
+              .map((skill) => skill.trim())
+              .filter(Boolean),
+            learnSkills: profile.learnSkills
+              .split(",")
+              .map((skill) => skill.trim())
+              .filter(Boolean),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Profile update failed");
+      }
+
+      const user = data.user;
+
+      const updatedProfile = {
+        name: user.name || "",
+        email: user.email || "",
+        college: user.college || "",
+        course: user.course || "",
+        year: user.year || "",
+        teachSkills: (user.teachSkills || []).join(", "),
+        learnSkills: (user.learnSkills || []).join(", "),
+      };
+
+      setProfile(updatedProfile);
+      setSavedProfile(updatedProfile);
+      localStorage.setItem("user", JSON.stringify(user));
+
+      setIsEditing(false);
+      setMessage("Profile updated successfully!");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handleCancel = () => {
+    setProfile(savedProfile);
+    setIsEditing(false);
+    setMessage("");
+  };
+
+  const initials = profile.name
+    ? profile.name
+        .split(" ")
+        .filter(Boolean)
+        .map((word) => word[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "ST";
+
+  if (loading) {
+    return <h2 style={{ textAlign: "center" }}>Loading Profile...</h2>;
+  }
 
   return (
     <div style={styles.container}>
@@ -53,7 +197,7 @@ function MyProfile() {
       <div style={styles.profileCard}>
 
         <div style={styles.profileTop}>
-          <div style={styles.avatar}>AK</div>
+          <div style={styles.avatar}>{initials}</div>
 
           <div>
             <h2 style={styles.name}>{profile.name}</h2>
@@ -77,7 +221,7 @@ function MyProfile() {
             <div key={key} style={styles.field}>
               <label style={styles.label}>{label}</label>
 
-              {isEditing ? (
+              {isEditing && key !== "email" ? (
                 <input
                   name={key}
                   value={profile[key]}
@@ -85,7 +229,9 @@ function MyProfile() {
                   style={styles.input}
                 />
               ) : (
-                <p style={styles.value}>{profile[key]}</p>
+                <p style={styles.value}>
+                  {profile[key] || "Not added"}
+                </p>
               )}
             </div>
           ))}
@@ -105,9 +251,12 @@ function MyProfile() {
               value={profile.teachSkills}
               onChange={handleChange}
               style={styles.input}
+              placeholder="HTML, CSS, JavaScript"
             />
           ) : (
-            <p style={styles.value}>{profile.teachSkills}</p>
+            <p style={styles.value}>
+              {profile.teachSkills || "Not added"}
+            </p>
           )}
         </div>
 
@@ -120,11 +269,29 @@ function MyProfile() {
               value={profile.learnSkills}
               onChange={handleChange}
               style={styles.input}
+              placeholder="React JS, Python"
             />
           ) : (
-            <p style={styles.value}>{profile.learnSkills}</p>
+            <p style={styles.value}>
+              {profile.learnSkills || "Not added"}
+            </p>
           )}
         </div>
+
+        {isEditing && (
+          <p style={{ color: "#64748b", fontSize: "13px" }}>
+            Multiple skills enter karne ke liye comma (,) use karo.
+          </p>
+        )}
+
+        {message && (
+          <p style={{
+            color: message.includes("successfully") ? "green" : "red",
+            marginTop: "15px"
+          }}>
+            {message}
+          </p>
+        )}
 
         {/* Buttons */}
         <div style={styles.buttonGroup}>
@@ -133,13 +300,15 @@ function MyProfile() {
               <button
                 style={styles.saveButton}
                 onClick={handleSave}
+                disabled={saving}
               >
-                Save Changes
+                {saving ? "Saving..." : "Save Changes"}
               </button>
 
               <button
                 style={styles.cancelButton}
-                onClick={() => setIsEditing(false)}
+                onClick={handleCancel}
+                disabled={saving}
               >
                 Cancel
               </button>
@@ -147,7 +316,10 @@ function MyProfile() {
           ) : (
             <button
               style={styles.editButton}
-              onClick={() => setIsEditing(true)}
+              onClick={() => {
+                setMessage("");
+                setIsEditing(true);
+              }}
             >
               Edit Profile
             </button>

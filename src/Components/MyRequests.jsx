@@ -1,84 +1,91 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 function MyRequests() {
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState("Sent");
+  const [sentRequests, setSentRequests] = useState([]);
+  const [receivedRequests, setReceivedRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [message, setMessage] = useState("");
 
-  const [sentRequests, setSentRequests] = useState([
-    {
-      id: 1,
-      name: "Rahul Kumar",
-      skill: "Graphic Design",
-      status: "Pending",
-    },
-    {
-      id: 2,
-      name: "Priya Sharma",
-      skill: "Video Editing",
-      status: "Accepted",
-    },
-    {
-      id: 3,
-      name: "Aman Singh",
-      skill: "Python",
-      status: "Rejected",
-    },
-  ]);
+  const token = localStorage.getItem("token");
 
-  const [receivedRequests, setReceivedRequests] = useState([
-    {
-      id: 4,
-      name: "Neha Verma",
-      skill: "HTML",
-      status: "Pending",
-    },
-    {
-      id: 5,
-      name: "Rohit Kumar",
-      skill: "JavaScript",
-      status: "Pending",
-    },
-    {
-      id: 6,
-      name: "Pooja Singh",
-      skill: "React JS",
-      status: "Accepted",
-    },
-  ]);
+  // Load requests from MongoDB
+  const loadRequests = async () => {
+    try {
+      const [sentResponse, receivedResponse] = await Promise.all([
+        fetch("http://localhost:5000/api/requests?type=sent", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }),
 
-  // Cancel Sent Request
-  const handleCancel = (id) => {
-    setSentRequests(
-      sentRequests.map((request) =>
-        request.id === id
-          ? { ...request, status: "Cancelled" }
-          : request
-      )
-    );
+        fetch("http://localhost:5000/api/requests?type=received", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }),
+      ]);
+
+      const sentData = await sentResponse.json();
+      const receivedData = await receivedResponse.json();
+
+      if (!sentResponse.ok || !receivedResponse.ok) {
+        throw new Error("Unable to load requests");
+      }
+
+      setSentRequests(sentData.requests || []);
+      setReceivedRequests(receivedData.requests || []);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Accept Received Request
-  const handleAccept = (id) => {
-    setReceivedRequests(
-      receivedRequests.map((request) =>
-        request.id === id
-          ? { ...request, status: "Accepted" }
-          : request
-      )
-    );
-  };
+  useEffect(() => {
+    if (!token) {
+      navigate("/Login", { replace: true });
+      return;
+    }
 
-  // Reject Received Request
-  const handleReject = (id) => {
-    setReceivedRequests(
-      receivedRequests.map((request) =>
-        request.id === id
-          ? { ...request, status: "Rejected" }
-          : request
-      )
-    );
+    loadRequests();
+  }, [navigate]);
+
+  // Update request status in MongoDB
+  const updateStatus = async (id, status) => {
+    setUpdatingId(id);
+    setMessage("");
+
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/requests/${id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Status update failed");
+      }
+
+      await loadRequests();
+      setMessage(`Request ${status.toLowerCase()} successfully!`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   // Status Color
@@ -91,6 +98,14 @@ function MyRequests() {
 
   const currentRequests =
     activeTab === "Sent" ? sentRequests : receivedRequests;
+
+  if (loading) {
+    return (
+      <h2 style={{ textAlign: "center" }}>
+        Loading Requests...
+      </h2>
+    );
+  }
 
   return (
     <div style={styles.container}>
@@ -153,6 +168,13 @@ function MyRequests() {
         </button>
       </div>
 
+      {/* Message */}
+      {message && (
+        <p style={{ color: "green", fontWeight: "bold" }}>
+          {message}
+        </p>
+      )}
+
       {/* Requests List */}
       <div style={styles.requestBox}>
         <h3>
@@ -164,61 +186,89 @@ function MyRequests() {
         {currentRequests.length === 0 ? (
           <p>No requests available.</p>
         ) : (
-          currentRequests.map((request) => (
-            <div key={request.id} style={styles.requestCard}>
+          currentRequests.map((request) => {
+            const student =
+              activeTab === "Sent"
+                ? request.receiver
+                : request.sender;
 
-              <div>
-                <h3 style={styles.studentName}>
-                  {request.name}
-                </h3>
+            return (
+              <div key={request._id} style={styles.requestCard}>
 
-                <p style={styles.details}>
-                  Skill: <b>{request.skill}</b>
-                </p>
+                <div>
+                  <h3 style={styles.studentName}>
+                    {student?.name || "Student"}
+                  </h3>
 
-                <p style={styles.status}>
-                  Status:{" "}
-                  <span style={{
-                    color: getStatusColor(request.status)
-                  }}>
-                    {request.status}
-                  </span>
-                </p>
-              </div>
+                  <p style={styles.details}>
+                    Skill to Learn: <b>{request.learnSkill}</b>
+                  </p>
 
-              {/* Sent Request Buttons */}
-              {activeTab === "Sent" &&
-                request.status === "Pending" && (
-                  <button
-                    style={styles.rejectButton}
-                    onClick={() => handleCancel(request.id)}
-                  >
-                    Cancel Request
-                  </button>
-                )}
+                  <p style={styles.details}>
+                    Skill Offered: <b>{request.offerSkill}</b>
+                  </p>
 
-              {/* Received Request Buttons */}
-              {activeTab === "Received" &&
-                request.status === "Pending" && (
-                  <div style={styles.actions}>
-                    <button
-                      style={styles.acceptButton}
-                      onClick={() => handleAccept(request.id)}
-                    >
-                      Accept
-                    </button>
+                  <p style={styles.status}>
+                    Status:{" "}
+                    <span style={{
+                      color: getStatusColor(request.status)
+                    }}>
+                      {request.status}
+                    </span>
+                  </p>
 
+                  <p style={styles.date}>
+                    {request.createdAt
+                      ? new Date(request.createdAt).toLocaleDateString()
+                      : ""}
+                  </p>
+                </div>
+
+                {/* Sent Request Button */}
+                {activeTab === "Sent" &&
+                  request.status === "Pending" && (
                     <button
                       style={styles.rejectButton}
-                      onClick={() => handleReject(request.id)}
+                      disabled={updatingId === request._id}
+                      onClick={() =>
+                        updateStatus(request._id, "Cancelled")
+                      }
                     >
-                      Reject
+                      {updatingId === request._id
+                        ? "Updating..."
+                        : "Cancel Request"}
                     </button>
-                  </div>
-                )}
+                  )}
 
-            </div>
-          ))
+                {/* Received Request Buttons */}
+                {activeTab === "Received" &&
+                  request.status === "Pending" && (
+                    <div style={styles.actions}>
+                      <button
+                        style={styles.acceptButton}
+                        disabled={updatingId === request._id}
+                        onClick={() =>
+                          updateStatus(request._id, "Accepted")
+                        }
+                      >
+                        Accept
+                      </button>
+
+                      <button
+                        style={styles.rejectButton}
+                        disabled={updatingId === request._id}
+                        onClick={() =>
+                          updateStatus(request._id, "Rejected")
+                        }
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -324,6 +374,11 @@ const styles = {
   status: {
     fontWeight: "bold",
     marginBottom: 0,
+  },
+
+  date: {
+    color: "#777",
+    fontSize: "13px",
   },
 
   actions: {

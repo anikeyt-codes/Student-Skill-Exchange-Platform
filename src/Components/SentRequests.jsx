@@ -1,47 +1,91 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
 function SentRequests() {
   const navigate = useNavigate();
 
-  const [requests, setRequests] = useState([
-    {
-      id: 1,
-      name: "Rahul Kumar",
-      skill: "Graphic Design",
-      date: "05 Dec 2026",
-      status: "Pending",
-    },
-    {
-      id: 2,
-      name: "Priya Sharma",
-      skill: "Video Editing",
-      date: "04 Dec 2026",
-      status: "Accepted",
-    },
-    {
-      id: 3,
-      name: "Aman Singh",
-      skill: "Python",
-      date: "03 Dec 2026",
-      status: "Rejected",
-    },
-  ]);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [openTopics, setOpenTopics] = useState({});
 
-  const handleCancel = (id) => {
-    setRequests(
-      requests.map((request) =>
-        request.id === id
-          ? { ...request, status: "Cancelled" }
-          : request
-      )
-    );
+  const token = localStorage.getItem("token");
+
+  const loadRequests = async () => {
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/requests?type=sent`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load requests");
+      }
+
+      setRequests(data.requests || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!token) {
+      navigate("/Login", { replace: true });
+      return;
+    }
+
+    loadRequests();
+  }, []);
+
+  const handleCancel = async (id) => {
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/requests/${id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: "Cancelled" }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Cancel failed");
+      }
+
+      setRequests((prev) =>
+        prev.map((request) =>
+          request._id === id
+            ? { ...request, status: "Cancelled" }
+            : request
+        )
+      );
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const toggleTopics = (id) => {
+    setOpenTopics((prev) => ({
+      ...prev,
+      [id]: !prev[id],
+    }));
   };
 
   return (
     <div style={styles.container}>
-
-      {/* Header */}
       <div style={styles.header}>
         <h2 style={styles.logo}>Skill Exchange</h2>
 
@@ -53,33 +97,41 @@ function SentRequests() {
         </button>
       </div>
 
-      {/* Heading */}
       <div style={styles.heading}>
         <h1>Sent Requests</h1>
-        <p>Track the skill exchange requests you have sent to other students.</p>
+        <p>
+          Track the skill exchange requests you have sent to other students.
+        </p>
       </div>
 
-      {/* Request List */}
       <div style={styles.requestBox}>
         <h3>My Sent Requests ({requests.length})</h3>
 
-        {requests.length === 0 ? (
+        {loading ? (
+          <p>Loading requests...</p>
+        ) : error ? (
+          <p style={{ color: "red" }}>{error}</p>
+        ) : requests.length === 0 ? (
           <p>You have not sent any requests yet.</p>
         ) : (
           requests.map((request) => (
-            <div key={request.id} style={styles.requestCard}>
-
+            <div key={request._id} style={styles.requestCard}>
               <div>
                 <h3 style={styles.studentName}>
-                  {request.name}
+                  {request.receiver?.name || "Student"}
                 </h3>
 
                 <p style={styles.details}>
-                  Skill to Learn: <b>{request.skill}</b>
+                  Skill to Learn: <b>{request.learnSkill}</b>
                 </p>
 
                 <p style={styles.details}>
-                  Request Date: {request.date}
+                  Skill Offered: <b>{request.offerSkill}</b>
+                </p>
+
+                <p style={styles.details}>
+                  Request Date:{" "}
+                  {new Date(request.createdAt).toLocaleDateString("en-IN")}
                 </p>
 
                 <p style={styles.status}>
@@ -99,22 +151,50 @@ function SentRequests() {
                     {request.status}
                   </span>
                 </p>
+
+                {request.status === "Accepted" && (
+                  <button
+                    style={styles.topicButton}
+                    onClick={() => toggleTopics(request._id)}
+                  >
+                    {openTopics[request._id] ? "Hide Topics" : "View Topics"}
+                  </button>
+                )}
+
+                {request.status === "Accepted" &&
+                  openTopics[request._id] && (
+                    <div style={styles.topicsBox}>
+                      <h4>
+                        {request.receiver?.name}'s {request.learnSkill} Topics
+                      </h4>
+
+                      {request.unlockedTopics?.learnSkillTopics?.length > 0 ? (
+                        <ul>
+                          {request.unlockedTopics.learnSkillTopics.map(
+                            (topic, index) => (
+                              <li key={index}>{topic}</li>
+                            )
+                          )}
+                        </ul>
+                      ) : (
+                        <p>No topics added yet.</p>
+                      )}
+                    </div>
+                  )}
               </div>
 
               {request.status === "Pending" && (
                 <button
                   style={styles.cancelButton}
-                  onClick={() => handleCancel(request.id)}
+                  onClick={() => handleCancel(request._id)}
                 >
                   Cancel Request
                 </button>
               )}
-
             </div>
           ))
         )}
       </div>
-
     </div>
   );
 }
@@ -126,7 +206,6 @@ const styles = {
     padding: "25px",
     fontFamily: "Arial, sans-serif",
   },
-
   header: {
     display: "flex",
     justifyContent: "space-between",
@@ -135,12 +214,10 @@ const styles = {
     padding: "15px 25px",
     borderRadius: "10px",
   },
-
   logo: {
     color: "#2563eb",
     margin: 0,
   },
-
   backButton: {
     backgroundColor: "#2563eb",
     color: "white",
@@ -149,18 +226,15 @@ const styles = {
     borderRadius: "6px",
     cursor: "pointer",
   },
-
   heading: {
     marginTop: "30px",
     marginBottom: "20px",
   },
-
   requestBox: {
     backgroundColor: "white",
     padding: "20px",
     borderRadius: "10px",
   },
-
   requestCard: {
     display: "flex",
     justifyContent: "space-between",
@@ -172,22 +246,18 @@ const styles = {
     borderRadius: "8px",
     marginTop: "15px",
   },
-
   studentName: {
     color: "#1f2937",
     margin: "0 0 10px 0",
   },
-
   details: {
     color: "#555",
     margin: "7px 0",
   },
-
   status: {
     fontWeight: "bold",
     marginBottom: 0,
   },
-
   cancelButton: {
     backgroundColor: "#dc2626",
     color: "white",
@@ -195,6 +265,22 @@ const styles = {
     padding: "10px 16px",
     borderRadius: "6px",
     cursor: "pointer",
+  },
+  topicButton: {
+    backgroundColor: "#2563eb",
+    color: "white",
+    border: "none",
+    padding: "9px 15px",
+    borderRadius: "6px",
+    cursor: "pointer",
+    marginTop: "12px",
+  },
+  topicsBox: {
+    backgroundColor: "#eff6ff",
+    padding: "12px 18px",
+    borderRadius: "8px",
+    marginTop: "12px",
+    color: "#1f2937",
   },
 };
 
